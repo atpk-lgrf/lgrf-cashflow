@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LGRF cash flow</title>
+<meta name="claude:search" content="A live direct cash flow dashboard for management that reads the finance team's cash flow transactions Excel from OneDrive and refreshes on its own. It shows opening cash, receipts, payments, fixed deposits and net closing cash along one thick transit-style line, a monthly trend chart, a grouped cash flow statement, largest payees and a searchable voucher list. Clean white metro-map look with red, blue, amber and green lines. Also works by uploading the Excel directly.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111418,#eef1f5);--mut:light-dark(#5b6470,#9aa4b2);--line:light-dark(#e3e6ea,#252b33);--soft:light-dark(#f4f6f8,#161b22);--red:light-dark(#e6261f,#ff5a4f);--blue:light-dark(#0a5cff,#4d8bff);--amber:#ffb400;--green:light-dark(#00a05a,#22c07a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.05;margin:0}
+h2{font-size:clamp(24px,3vw,32px)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:22px;border:2px solid var(--ink);background:var(--bg);font-weight:600;cursor:pointer}
+button.solid{background:var(--ink);color:var(--bg)}
+select,input,textarea{min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px}
+textarea{padding:10px 12px;width:100%}
+:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.mut{color:var(--mut)}.small{font-size:14px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0!important;padding:3px 0!important;padding-inline-start:8em!important;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+body>header{border-bottom:6px solid var(--blue)}
+body>header .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:12px 14px;padding-block:14px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;margin-inline-end:auto}
+.brand i{width:22px;height:22px;border-radius:50%;border:6px solid var(--blue);background:var(--bg)}
+.chip{display:inline-flex;align-items:center;gap:8px;font-size:14px;padding:6px 12px;border-radius:16px;background:var(--soft)}
+.chip b{width:10px;height:10px;border-radius:50%;background:var(--amber)}
+.chip.live b{background:var(--green)}
+.seg{display:inline-flex;border:2px solid var(--ink);border-radius:22px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+</style>
+<header><div class="wrap">
+  <div class="brand"><i></i>LGRF cash flow</div>
+  <span class="chip" id="status"><b></b><span id="statusTxt">Loading</span></span>
+  <div class="seg" role="group" aria-label="Period"><button id="pm" aria-pressed="true">Month</button><button id="pc" aria-pressed="false">Since start</button></div>
+  <select id="month" aria-label="Month"></select>
+  <button id="refresh">Refresh</button>
+  <button class="solid" id="srcBtn" aria-expanded="false" aria-controls="src">Data source</button>
+</div></header>
+
+<style>
+#src{display:none;background:var(--soft);border-bottom:2px solid var(--line)}
+#src.open{display:block}
+#src .wrap{padding-block:24px;display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+#src section{background:var(--bg);border-radius:14px;padding:18px;display:grid;gap:10px;align-content:start}
+#src h3{font-size:19px}
+#src label{font-size:14px;font-weight:600;display:grid;gap:4px}
+#msg{grid-column:1/-1;margin:0;font-weight:600}
+</style>
+<div id="src"><div class="wrap">
+  <section>
+    <h3>Connect OneDrive</h3>
+    <p class="mut small" style="margin:0">Management signs in with their Lloyds Microsoft account. The page reads the cash flow Excel your team keeps on OneDrive and checks for changes every 5 minutes. Works once the page runs on your company web address.</p>
+    <label>Sharing link of each Excel file, one per line<textarea id="links" rows="3" placeholder="https://lloydsglobal-my.sharepoint.com/:x:/g/personal/..."></textarea></label>
+    <label>Application (client) ID<input id="clientId" placeholder="From the Azure app registration"></label>
+    <label>Directory (tenant) ID<input id="tenantId" placeholder="Lloyds tenant ID"></label>
+    <button class="solid" id="connect">Sign in and connect</button>
+  </section>
+  <section>
+    <h3>Upload the Excel</h3>
+    <p class="mut small" style="margin:0">Pick the cash flow Excel (sheet "CF Transactions": Date, Contra Ledger, Vch Type, Vch No., Receipt, Payment, Net, Category) together with the mapping Excel (sheet "CF Mapping": Category, Section, Group). Select both files at once.</p>
+    <input type="file" id="file" accept=".xlsx,.xls,.xlsm" multiple style="padding-top:8px">
+    <button id="reset">Go back to the built-in data</button>
+  </section>
+  <p id="msg" role="status"></p>
+</div></div>
+
+<style>
+.hero{padding-block:36px 28px}
+.hero h1{font-size:clamp(32px,5vw,52px);max-width:24ch}
+.hero p{margin:12px 0 0;font-size:18px;max-width:64ch}
+.metro{list-style:none;margin:36px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0 12px;position:relative}
+.metro::before{content:"";position:absolute;left:12px;right:12px;top:14px;height:12px;border-radius:6px;background:linear-gradient(90deg,var(--blue) 0 20%,var(--green) 20% 40%,var(--red) 40% 60%,var(--amber) 60% 80%,var(--blue) 80%)}
+.metro li{position:relative;padding-top:52px}
+.metro li::before{content:"";position:absolute;top:0;left:0;width:40px;height:40px;border-radius:50%;background:var(--bg);border:8px solid var(--c,var(--blue))}
+.metro .lbl{font-weight:600}
+.metro .num{font-size:clamp(24px,3.2vw,40px);font-weight:800;line-height:1.05;letter-spacing:-.5px}
+.metro .sub{font-size:14px;color:var(--mut)}
+@media(max-width:760px){.metro{grid-template-columns:1fr;gap:22px}.metro::before{left:14px;right:auto;top:20px;bottom:20px;width:12px;height:auto;background:linear-gradient(180deg,var(--blue) 0 20%,var(--green) 20% 40%,var(--red) 40% 60%,var(--amber) 60% 80%,var(--blue) 80%)}.metro li{padding:0 0 0 60px;min-height:40px}}
+.note{font-size:13px;color:var(--mut);margin-top:22px}
+.warn{margin-top:18px;padding:12px 16px;border-radius:12px;background:light-dark(#fff4d6,#2b2410);font-size:15px}
+</style>
+<style>
+body.locked .hero>*:not(#gate),body.locked .band,body.locked footer,body.locked #month,body.locked .seg,body.locked #refresh{display:none}
+#gate{padding-block:40px 80px;max-width:640px}
+#gate h1{font-size:clamp(32px,5vw,52px)}
+#gate p{color:var(--mut)}
+#gate button{margin-top:12px;min-height:52px;padding:0 28px;font-size:18px}
+</style>
+<main>
+<div class="wrap hero">
+  <div id="gate" hidden>
+    <h1>LGRF cash flow</h1>
+    <p>Sign in with your Lloyds Microsoft account to see the latest cash position. You'll see figures only if the finance team has shared the cash flow file with you.</p>
+    <button class="solid" id="gateBtn">Sign in with Microsoft</button>
+    <p id="gateMsg" role="status"></p>
+  </div>
+  <h1 id="headline">Loading cash position</h1>
+  <p id="lede" class="mut"></p>
+  <ol class="metro" id="metro"></ol>
+  <div class="warn" id="unmapped" hidden></div>
+  <div class="note" id="note"></div>
+</div>
+
+<style>
+.band{border-top:2px solid var(--line);padding-block:32px}
+.bh{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;justify-content:space-between;margin-bottom:18px}
+.key{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}
+.key span::before{content:"";display:inline-block;width:14px;height:6px;border-radius:3px;margin-inline-end:6px;vertical-align:middle;background:var(--c)}
+#trend{width:100%;height:300px;display:block}
+#trend .m{cursor:pointer}
+</style>
+<section class="band"><div class="wrap">
+  <div class="bh"><h2>Month by month</h2>
+    <div class="key"><span style="--c:var(--green)">Receipts</span><span style="--c:var(--red)">Payments</span><span style="--c:var(--blue)">Net closing cash &amp; bank</span></div></div>
+  <svg id="trend" role="img" aria-label="Monthly receipts, payments and net closing cash and bank"></svg>
+  <p class="mut small" style="margin:8px 0 0">Click a month to see its details.</p>
+</div></section>
+
+<style>
+.cols{display:grid;gap:32px;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
+.cols h3{font-size:20px;margin-bottom:6px}
+.tot{font-size:30px;font-weight:800;margin-bottom:14px}
+.grp{border-bottom:1px solid var(--line);padding-block:10px}
+.grp summary{list-style:none;cursor:pointer;display:grid;gap:4px}
+.grp summary::-webkit-details-marker{display:none}
+.grp .t{display:flex;justify-content:space-between;gap:12px;font-size:16px}
+.grp .t b{font-weight:800;white-space:nowrap}
+.grp .t span::after{content:" +";color:var(--mut)}
+.grp[open] .t span::after{content:" −"}
+.grp .r{height:10px;border-radius:5px;background:var(--soft);overflow:hidden}
+.grp .r i{display:block;height:100%;border-radius:5px;background:var(--c)}
+.grp ul{list-style:none;margin:8px 0 2px;padding:0;font-size:14px}
+.grp li{display:flex;justify-content:space-between;gap:12px;padding:3px 0 3px 12px;color:var(--mut)}
+.grp li b{color:var(--ink);font-weight:600;white-space:nowrap}
+.recon{margin-top:28px;display:flex;flex-wrap:wrap;gap:8px 24px;padding:16px 18px;border-radius:14px;background:var(--soft);font-size:15px}
+.recon b{font-weight:800}
+.empty{color:var(--mut);font-size:15px}
+</style>
+<section class="band"><div class="wrap">
+  <div class="bh"><h2 id="stTitle">Cash flow statement</h2><span class="mut small">USD · tap a line to see its categories</span></div>
+  <div class="cols">
+    <div><h3>Receipts</h3><div class="tot" id="rTot"></div><div id="rGrp"></div></div>
+    <div><h3>Payments</h3><div class="tot" id="pTot"></div><div id="pGrp"></div></div>
+  </div>
+  <div class="recon" id="recon"></div>
+</div></section>
+
+<style>
+.bars{display:grid;gap:12px}
+.bar .t{display:flex;justify-content:space-between;gap:12px;font-size:15px}
+.bar .t b{font-weight:800;white-space:nowrap}
+.bar .r{height:10px;border-radius:5px;background:var(--soft);margin-top:4px;overflow:hidden}
+.bar .r i{display:block;height:100%;border-radius:5px;background:var(--c)}
+</style>
+<section class="band"><div class="wrap">
+  <div class="cols">
+    <div><h3 style="margin-bottom:14px">Largest payees</h3><div class="bars" id="payees"></div></div>
+    <div><h3 style="margin-bottom:14px">Largest sources of cash</h3><div class="bars" id="payers"></div></div>
+  </div>
+</div></section>
+
+<style>
+.filters{display:flex;flex-wrap:wrap;gap:10px}
+.filters input{flex:1 1 240px}
+table{width:100%;border-collapse:collapse;font-size:15px;margin-top:16px}
+th{text-align:start;font-size:14px;color:var(--mut);font-weight:600;padding:8px 10px;border-bottom:2px solid var(--ink)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.in{color:var(--green);font-weight:600}td.out{color:var(--red);font-weight:600}
+#more{margin-top:16px}
+</style>
+<section class="band"><div class="wrap">
+  <div class="bh"><h2>Vouchers</h2><span class="mut small" id="txCount"></span></div>
+  <div class="filters">
+    <input id="q" type="search" placeholder="Search ledger, category, voucher no." aria-label="Search vouchers">
+    <select id="grp" aria-label="Group"><option value="">All groups</option></select>
+    <select id="type" aria-label="Type"><option value="">Receipts and payments</option><option value="in">Receipts only</option><option value="out">Payments only</option></select>
+  </div>
+  <table class="stack"><thead><tr><th>Date</th><th>Voucher</th><th>Contra ledger</th><th>Category</th><th class="n">Receipt</th><th class="n">Payment</th></tr></thead><tbody id="tx"></tbody></table>
+  <button id="more" hidden>Show more</button>
+</div></section>
+</main>
+
+<style>
+footer{background:var(--soft);margin-top:24px;padding-block:28px;font-size:14px}
+footer summary{cursor:pointer;font-weight:600;min-height:32px}
+</style>
+<footer><div class="wrap">
+  <div id="foot" class="mut"></div>
+  <details><summary>How the figures are worked out</summary>
+    <p>Every row of "CF Transactions" is used as it is: Net = Receipt − Payment. Each category's net for the period is placed in its group using the "CF Mapping" sheet (Section: Receipts, Payments, Fixed deposit or Excluded). Fixed deposits are shown on their own, and excluded categories such as interbank transfers are left out. Net closing cash &amp; bank is the running total of every row, so it always agrees with the Excel. Manual adjustments typed into the statement sheet are not picked up: fix the category on the voucher row instead.</p>
+  </details>
+</div></footer>
+
+<script>
+{
+const EMBED=/*DATA*/null/*END*/;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MN=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const mk=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+const mName=k=>MN[+k.slice(5)-1]+' '+k.slice(0,4);
+const mShort=k=>MN[+k.slice(5)-1].slice(0,3)+(k.slice(5)==='01'||k.slice(5)==='11'?" '"+k.slice(2,4):'');
+const endDay=k=>new Date(+k.slice(0,4),+k.slice(5),0).getDate();
+const fmt=v=>{const a=Math.abs(v),s=v<0?'−':'';if(a>=1e9)return s+'$'+(a/1e9).toFixed(2)+'bn';if(a>=1e6)return s+'$'+(a/1e6).toFixed(a>=1e8?1:2)+'m';if(a>=1e3)return s+'$'+(a/1e3).toFixed(0)+'k';return s+'$'+a.toFixed(0)};
+const full=v=>(v<0?'−':'')+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const norm=s=>String(s??'').replace(/[–—]/g,'-').replace(/\s+/g,' ').trim().toLowerCase();
+const key=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,'');
+
+/* Live settings: filled in once the Microsoft app registration exists. Not secrets. */
+const CONFIG={clientId:'eef6e637-ab9a-4f7b-b093-1da77597a0ff',tenantId:'2774cf17-ceaa-45ee-bb3d-ef170613b29b',links:[
+ 'https://lgrfae-my.sharepoint.com/personal/atpk_lgrf_ae/Documents/Amit/Link%20data/LGRF%20standalon%20Cashflow%20till%20Nov26.xlsx',
+ 'https://lgrfae-my.sharepoint.com/personal/atpk_lgrf_ae/Documents/Amit/Link%20data/LGRF%20CF%20Mapping.xlsx']};
+/* Grouping comes from the "CF Mapping" sheet (Category | Section | Group). This one is only for the sample. */
+const SAMPLE_MAP=[
+ ['R','Funding receipts',['Loan from parent','Customer prepayments']],
+ ['R','Trading receipts',['Customer receipts']],
+ ['P','Loans & advances',['Loan to related party','Loan to subsidiary']],
+ ['P','Trading payments',['Trade purchases']],
+ ['P','Opex',['Professional fees','Salaries']],
+ ['P','Other payments',['Bank charges']],
+ ['F','Fixed deposit',['Fixed deposit']]
+];
+let LOOK={};
+function setMap(m){LOOK={};for(const [s,g,cs] of m)for(const c of cs)LOOK[norm(c)]={s,g}}
+const groupsOf=s=>[...new Set(Object.values(LOOK).filter(v=>v.s===s).map(v=>v.g))];
+
+let rows=[],source='',label='',sel=null,mode='m',shown=60,timer=null,lastTag='';
+
+/* sample, used only when no data is built in */
+function sample(){
+  let s=11;const r=()=>(s=(s*16807)%2147483647)/2147483647,out=[];let v=1;
+  const add=(y,m,d,p,c,rec,pay)=>out.push({date:new Date(y,m,d),party:p,vt:rec?'Receipt':'Payment',vn:v++,rec,pay,net:rec-pay,cat:c});
+  for(let i=0;i<11;i++){const y=2026,m=i;
+    add(y,m,4,'Parent company','Loan from parent',Math.round(20+r()*60)*1e6,0);
+    if(i%4===2)add(y,m,9,'Customer A','Customer prepayments',50e6,0);
+    add(y,m,12,'Customer B','Customer receipts',Math.round(2+r()*8)*1e6,0);
+    add(y,m,6,'Related party A','Loan to related party',0,Math.round(10+r()*30)*1e6);
+    add(y,m,14,'Subsidiary B','Loan to subsidiary',0,Math.round(5+r()*25)*1e6);
+    add(y,m,18,'Supplier C','Trade purchases',0,Math.round(1+r()*5)*1e6);
+    add(y,m,22,'Consultant D','Professional fees',0,Math.round(200+r()*300)*1e3);
+    add(y,m,26,'Payroll','Salaries',0,Math.round(40+r()*20)*1e3);
+    add(y,m,28,'Bank','Bank charges',0,Math.round(50+r()*500)*1e3);
+    if(i===5)add(y,m,15,'Bank','Fixed deposit',0,5e6);
+  }
+  return out;
+}
+
+/* ---------- Excel ---------- */
+let xlsxP=null;
+function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Could not load '+src));document.head.appendChild(s)})}
+const needXLSX=()=>xlsxP||(xlsxP=loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'));
+const AL={date:['date','valuedate','txndate','transactiondate'],party:['contraledger','counterparty','ledger','party','payee','name'],vt:['vchtype','vouchertype','type'],vn:['vchno','voucherno','vchnumber','voucher'],rec:['receipt','receipts','inflow','credit'],pay:['payment','payments','outflow','debit'],net:['net','amount','netamount'],cat:['category','cfcategory','head']};
+function toDate(v){
+  if(v instanceof Date)return new Date(v.getFullYear(),v.getMonth(),v.getDate()+(v.getHours()>=12?1:0));
+  if(typeof v==='number'){const d=new Date(Math.round((v-25569)*864e5));return new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())}
+  const s=String(v).trim();let m;
+  if(m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))return new Date(+m[1],m[2]-1,+m[3]);
+  if(m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/))return new Date(m[3].length===2?2000+ +m[3]:+m[3],m[2]-1,+m[1]);
+  const d=new Date(s);return isNaN(d)?null:d;
+}
+const num=v=>{if(typeof v==='number')return v;const s=String(v??'').replace(/[, $]/g,'');if(!s)return 0;const n=parseFloat(s.replace(/[()]/g,''));return isNaN(n)?0:/^\(.*\)$/.test(s)?-n:n};
+async function parseWorkbook(buf,name){
+  await needXLSX();
+  const wb=XLSX.read(buf,{type:'array',cellDates:true});
+  const sh=wb.SheetNames.find(n=>key(n)==='cftransactions')||wb.SheetNames.find(n=>key(n)==='cfdata');
+  const ms=wb.SheetNames.find(n=>key(n)==='cfmapping');
+  let mp=null;
+  if(ms){const m=XLSX.utils.sheet_to_json(wb.Sheets[ms],{defval:''}),S={receipts:'R',payments:'P',fixeddeposit:'F',excluded:'X'},grp={};
+    for(const r of m){const c=r.Category||r.category,s=S[key(r.Section||r.section||'')],g=r.Group||r.group;if(c&&s&&g)(grp[s+'|'+g]=grp[s+'|'+g]||[]).push(String(c))}
+    mp=Object.entries(grp).map(([k,cs])=>[k.split('|')[0],k.slice(2),cs]);}
+  if(!sh&&!mp)throw new Error(name+': no "CF Transactions" or "CF Mapping" sheet found.');
+  if(!sh)return {rows:[],map:mp};
+  const data=XLSX.utils.sheet_to_json(wb.Sheets[sh],{defval:'',raw:true});
+  const keys=data.length?Object.keys(data[0]):[];const map={};
+  for(const f in AL)map[f]=keys.find(k=>AL[f].includes(key(k)));
+  if(!map.date||!map.cat)throw new Error(name+': "'+sh+'" needs Date and Category columns.');
+  if(!map.rec&&!map.pay&&!map.net)throw new Error(name+': "'+sh+'" needs Receipt and Payment columns, or Net.');
+  const out=[];
+  for(const r of data){
+    const d=toDate(r[map.date]);if(!d)continue;
+    let rec=map.rec?num(r[map.rec]):0,pay=map.pay?num(r[map.pay]):0;
+    if(!map.rec&&!map.pay){const n=num(r[map.net]);n>=0?rec=n:pay=-n}
+    if(!rec&&!pay)continue;
+    out.push({date:d,party:String(map.party?r[map.party]:''),vt:String(map.vt?r[map.vt]:''),vn:String(map.vn?r[map.vn]:''),rec,pay,net:rec-pay,cat:String(r[map.cat]||'Uncategorised').trim()});
+  }
+  return {rows:out,map:mp};
+}
+/* combine several workbooks: rows added together, the first CF Mapping found is used */
+async function loadBooks(list){
+  let rs=[],mp=null;
+  for(const [buf,name] of list){const b=await parseWorkbook(buf,name);rs=rs.concat(b.rows);mp=mp||b.map}
+  if(!rs.length)throw new Error('No vouchers found. Include the file with the "CF Transactions" sheet.');
+  setMap(mp||[]);rows=rs;
+}
+
+/* ---------- OneDrive (Microsoft Graph) ---------- */
+let msalApp=null;
+/* a file can be found by its link, or by its site and path */
+function graphBases(l){const G='https://graph.microsoft.com/v1.0',out=[G+'/shares/'+shareId(l)+'/driveItem'];
+  try{const u=new URL(l),p=decodeURIComponent(u.pathname),m=p.match(/^(\/(?:personal|sites)\/[^/]+)\/(?:Documents|Shared Documents)\/(.+)$/);
+    if(m)out.push(G+'/sites/'+u.hostname+':'+m[1]+':/drive/root:/'+m[2].split('/').map(encodeURIComponent).join('/')+':')}catch(e){}
+  return out}
+const shareId=u=>'u!'+btoa(unescape(encodeURIComponent(u.trim()))).replace(/=+$/,'').replace(/\//g,'_').replace(/\+/g,'-');
+const cfg=()=>({cid:CONFIG.clientId||$('clientId').value.trim(),tid:CONFIG.tenantId||$('tenantId').value.trim(),links:CONFIG.links.length?CONFIG.links:$('links').value.split('\n').map(s=>s.trim()).filter(Boolean)});
+async function token(silentOnly){
+  const {cid,tid}=cfg();
+  if(!cid||!tid)throw new Error('Add the client ID and tenant ID from the Azure app registration.');
+  if(!window.msal)await loadScript('https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js');
+  if(!msalApp){msalApp=new msal.PublicClientApplication({auth:{clientId:cid,authority:'https://login.microsoftonline.com/'+tid,redirectUri:location.origin+location.pathname},cache:{cacheLocation:'localStorage'}});await msalApp.handleRedirectPromise()}
+  const req={scopes:['Files.Read.All']};
+  let acct=msalApp.getAllAccounts()[0];
+  if(!acct){if(silentOnly)return null;acct=(await msalApp.loginPopup(req)).account}
+  try{return (await msalApp.acquireTokenSilent({...req,account:acct})).accessToken}catch(e){if(silentOnly)return null;return (await msalApp.acquireTokenPopup(req)).accessToken}
+}
+async function loadOneDrive(force,silentOnly){
+  const {links}=cfg();
+  if(!links.length)throw new Error('Paste the OneDrive sharing link of the cash flow Excel.');
+  const t=await token(silentOnly);if(!t)return false;
+  const H={headers:{Authorization:'Bearer '+t}},metas=[];
+  const bases=[];
+  for(const l of links){let ok=null,st=0;
+    for(const b of graphBases(l)){const r=await fetch(b+'?$select=name,eTag,lastModifiedDateTime',H);st=r.status;if(r.ok){ok=b;metas.push(await r.json());break}}
+    if(!ok)throw new Error(st===403||st===404?'You don\'t have access to one of the cash flow files yet. Ask the finance team to share it with you.':'OneDrive refused a file ('+st+'). Try Refresh.');
+    bases.push(ok)}
+  const tag=metas.map(m=>m.eTag).join('|');if(!force&&tag===lastTag)return false;
+  const books=[];
+  for(let i=0;i<links.length;i++){const r=await fetch(bases[i]+'/content',H);if(!r.ok)throw new Error('Could not download '+metas[i].name+' ('+r.status+').');books.push([await r.arrayBuffer(),metas[i].name])}
+  await loadBooks(books);lastTag=tag;source='onedrive';
+  const lt=metas.map(m=>new Date(m.lastModifiedDateTime)).sort((a,b)=>b-a)[0];
+  label=metas.map(m=>m.name).join(', ');setStatus(true,'OneDrive · saved '+lt.toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}));
+  return true;
+}
+
+/* ---------- calculations ---------- */
+const info=c=>LOOK[norm(c)];
+function agg(list){
+  const cat={};for(const r of list){(cat[r.cat]=cat[r.cat]||{net:0,n:0}).net+=r.net;cat[r.cat].n++}
+  const R={},P={},un=[];let fd=0,x=0;
+  for(const [c,{net}] of Object.entries(cat)){
+    let m=info(c);
+    if(!m){un.push([c,net]);m={s:net>=0?'R':'P',g:'Not yet mapped'}}
+    if(m.s==='F'){fd-=net;continue}if(m.s==='X'){x+=net;continue}
+    const T=m.s==='R'?R:P,v=m.s==='R'?net:-net;(T[m.g]=T[m.g]||{v:0,c:[]}).v+=v;T[m.g].c.push([c,v]);
+  }
+  const sum=o=>Object.values(o).reduce((s,g)=>s+g.v,0);
+  return {R,P,rec:sum(R),pay:sum(P),fd,x,un,net:list.reduce((s,r)=>s+r.net,0)};
+}
+let M=null;
+function model(){
+  const tx=rows.slice().sort((a,b)=>a.date-b.date);
+  const months=[...new Set(tx.map(r=>mk(r.date)))].sort();
+  const by={};for(const r of tx)(by[mk(r.date)]=by[mk(r.date)]||[]).push(r);
+  let bal=0,fdb=0;const close={},fdBal={};
+  for(const k of months){for(const r of by[k]){bal+=r.net;const m=info(r.cat);if(m&&m.s==='F')fdb-=r.net}close[k]=bal;fdBal[k]=fdb}
+  return {tx,months,by,close,fdBal};
+}
+function period(){
+  const i=M.months.indexOf(sel),ks=mode==='m'?[sel]:M.months.slice(0,i+1);
+  const list=ks.flatMap(k=>M.by[k]),pk=M.months[M.months.indexOf(ks[0])-1];
+  return {ks,list,open:pk?M.close[pk]:0,close:M.close[sel],a:agg(list)};
+}
+
+/* ---------- render ---------- */
+function render(){
+  M=model();
+  if(!M.months.length){$('headline').textContent='No vouchers found';$('lede').textContent='Check that "CF Transactions" has dates and amounts.';return}
+  if(!sel||!M.by[sel])sel=M.months[M.months.length-1];
+  $('month').innerHTML=M.months.slice().reverse().map(k=>`<option value="${k}"${k===sel?' selected':''}>${mName(k)}</option>`).join('');
+  const P=period(),a=P.a,net=P.close-P.open,from=mName(P.ks[0]),to=mName(sel);
+  const asOf=endDay(sel)+' '+mName(sel);
+  $('headline').textContent=`Net cash & bank at ${asOf}: ${fmt(P.close)}`;
+  $('lede').textContent=(mode==='m'?`${net>=0?'Up':'Down'} ${fmt(Math.abs(net))} in ${to}.`:`${net>=0?'Up':'Down'} ${fmt(Math.abs(net))} from ${from} to ${to}.`)+(M.fdBal[sel]?` A further ${fmt(M.fdBal[sel])} sits in fixed deposit.`:'');
+  const st=[['Opening cash & bank',P.open,mode==='m'?'1 '+mName(sel):'1 '+from,'var(--blue)',''],['Receipts',a.rec,P.list.filter(r=>r.rec).length+' receipts','var(--green)',''],['Payments',a.pay,P.list.filter(r=>r.pay).length+' payments','var(--red)','−'],['Fixed deposit',a.fd,a.fd>=0?'placed in the period':'released in the period','var(--amber)',a.fd>0?'−':a.fd<0?'+':''],['Net closing cash & bank',P.close,asOf,'var(--blue)','']];
+  $('metro').innerHTML=st.map(([l,v,s,c,sg])=>`<li style="--c:${c}"><div class="lbl">${l}</div><div class="num">${sg}${fmt(sg?Math.abs(v):v)}</div><div class="sub">${esc(s)}</div></li>`).join('');
+  $('unmapped').hidden=!a.un.length;
+  $('unmapped').innerHTML=a.un.length?`<b>${a.un.length} categor${a.un.length>1?'ies are':'y is'} not in the grouping yet:</b> ${a.un.map(([c,v])=>esc(c)+' ('+fmt(v)+')').join(', ')}. They are shown under "Not yet mapped". Add them to the CF Mapping sheet.`:'';
+  $('note').textContent=source==='sample'?'Sample figures, made up to show the layout. Upload the cash flow Excel or connect OneDrive to see real numbers.':'Source: '+label+'.';
+  $('stTitle').textContent='Cash flow statement, '+(mode==='m'?to:from+' to '+to);
+  $('rTot').textContent=fmt(a.rec);$('pTot').textContent=fmt(a.pay);
+  grp('rGrp',a.R,'var(--green)');grp('pGrp',a.P,'var(--red)');
+  $('recon').innerHTML=[['Opening',P.open],['+ Receipts',a.rec],['− Payments',-a.pay],['− Fixed deposit',-a.fd]].concat(Math.abs(a.x)>.5?[['Internal transfers',a.x]]:[]).concat([['= Net closing',P.close]]).map(([l,v])=>`<span>${l} <b>${full(v)}</b></span>`).join('')+(Math.abs(P.open+a.rec-a.pay-a.fd+a.x-P.close)>1?'<span style="color:var(--red)"><b>Does not reconcile</b></span>':'<span class="mut">Agrees with the Excel running balance</span>');
+  top('payees',P.list.filter(r=>r.pay&&!['F','X'].includes(info(r.cat)?.s)),'pay','var(--red)');
+  top('payers',P.list.filter(r=>r.rec&&!['F','X'].includes(info(r.cat)?.s)),'rec','var(--green)');
+  const gs=[...groupsOf('R'),...groupsOf('P')],cur=$('grp').value;
+  $('grp').innerHTML='<option value="">All groups</option>'+gs.map(g=>`<option${g===cur?' selected':''}>${esc(g)}</option>`).join('')+'<option value="__fx"'+(cur==='__fx'?' selected':'')+'>Fixed deposit and transfers</option>';
+  drawTrend();table();
+  $('foot').textContent=`${M.tx.length} vouchers, ${mName(M.months[0])} to ${mName(M.months[M.months.length-1])}. Figures in USD.`;
+}
+function grp(id,o,c){
+  const e=Object.entries(o).sort((a,b)=>b[1].v-a[1].v),mx=Math.max(...e.map(x=>Math.abs(x[1].v)),1);
+  $(id).innerHTML=e.map(([g,{v,c:cs}])=>`<details class="grp"><summary><div class="t"><span>${esc(g)}</span><b>${fmt(v)}</b></div><div class="r"><i style="width:${Math.abs(v)/mx*100}%;--c:${c}"></i></div></summary><ul>${cs.sort((a,b)=>b[1]-a[1]).map(([n,x])=>`<li><span>${esc(n)}</span><b>${full(x)}</b></li>`).join('')}</ul></details>`).join('')||'<div class="empty">Nothing in this period.</div>';
+}
+function top(id,list,f,c){
+  const g={};for(const r of list){const k=r.party||r.cat;g[k]=(g[k]||0)+r[f]}
+  const e=Object.entries(g).sort((a,b)=>b[1]-a[1]).slice(0,8),mx=e.length?e[0][1]:1;
+  $(id).innerHTML=e.map(([n,v])=>`<div class="bar"><div class="t"><span>${esc(n)}</span><b>${fmt(v)}</b></div><div class="r"><i style="width:${v/mx*100}%;--c:${c}"></i></div></div>`).join('')||'<div class="empty">Nothing in this period.</div>';
+}
+const svg=$('trend');
+function drawTrend(){
+  if(!M||!M.months.length)return;
+  const W=svg.clientWidth||600,H=300,pl=W<500?48:62,pr=10,pt=14,pb=30;
+  const ks=M.months.slice(-13),ps=ks.map(k=>{const a=agg(M.by[k]);return {in:a.rec,out:a.pay,cl:M.close[k]}});
+  const mx=Math.max(...ps.flatMap(p=>[p.in,p.out,p.cl]),1),mn=Math.min(0,...ps.map(p=>p.cl));
+  const y=v=>pt+(H-pt-pb)*(1-(v-mn)/(mx-mn)),bw=(W-pl-pr)/ks.length;
+  let h='';
+  for(let i=0;i<=4;i++){const v=mn+(mx-mn)*i/4;h+=`<line x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${pl-8}" y="${y(v)+4}" text-anchor="end" font-size="12" fill="var(--mut)">${fmt(v)}</text>`}
+  const on=k=>mode==='m'?k===sel:k<=sel;
+  ks.forEach((k,i)=>{const x=pl+i*bw,p=ps[i],w=Math.max(3,bw*.28);
+    h+=`<g class="m" data-k="${k}"><rect x="${x}" y="${pt}" width="${bw}" height="${H-pt-pb}" fill="${on(k)?'var(--amber)':'transparent'}" opacity="${k===sel?.22:.08}"/>`+
+    `<rect x="${x+bw/2-w-1}" y="${y(p.in)}" width="${w}" height="${Math.max(0,y(0)-y(p.in))}" rx="2" fill="var(--green)"/>`+
+    `<rect x="${x+bw/2+1}" y="${y(p.out)}" width="${w}" height="${Math.max(0,y(0)-y(p.out))}" rx="2" fill="var(--red)"/>`+
+    `<text x="${x+bw/2}" y="${H-8}" text-anchor="middle" font-size="${W<560?10:12}" font-weight="${k===sel?800:400}" fill="var(--ink)">${mShort(k)}</text></g>`});
+  const pts=ks.map((k,i)=>[pl+i*bw+bw/2,y(ps[i].cl)]);
+  h+=`<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="var(--blue)" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>`;
+  h+=pts.map(([a,b])=>`<circle cx="${a}" cy="${b}" r="6" fill="var(--bg)" stroke="var(--blue)" stroke-width="4" pointer-events="none"/>`).join('');
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=h;
+}
+const ro=new ResizeObserver(drawTrend);ro.observe(svg);
+svg.addEventListener('click',e=>{const g=e.target.closest('.m');if(g){sel=g.dataset.k;shown=60;render()}});
+function table(){
+  const q=$('q').value.toLowerCase().trim(),ty=$('type').value,g=$('grp').value;
+  let l=period().list.filter(r=>{const m=info(r.cat);
+    if(g==='__fx'){if(!m||!['F','X'].includes(m.s))return false}else if(g&&(m?m.g:'Not yet mapped')!==g)return false;
+    return (!ty||(ty==='in'?r.rec:r.pay))&&(!q||[r.party,r.cat,r.vt,r.vn].join(' ').toLowerCase().includes(q))});
+  l.sort((a,b)=>b.date-a.date||(+b.vn||0)-(+a.vn||0));
+  $('txCount').textContent=l.length+' vouchers · receipts '+fmt(l.reduce((s,r)=>s+r.rec,0))+' · payments '+fmt(l.reduce((s,r)=>s+r.pay,0));
+  $('tx').innerHTML=l.slice(0,shown).map(r=>`<tr><td>${r.date.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}</td><td>${esc(r.vt)} ${esc(r.vn)}</td><td>${esc(r.party)}</td><td>${esc(r.cat)}</td><td class="n in">${r.rec?full(r.rec):''}</td><td class="n out">${r.pay?full(r.pay):''}</td></tr>`).join('')||'<tr><td colspan="6" class="mut">No vouchers match. Clear the search or pick another period.</td></tr>';
+  $('more').hidden=l.length<=shown;
+}
+
+/* ---------- controls ---------- */
+function setStatus(live,t){$('status').classList.toggle('live',live);$('statusTxt').textContent=t}
+const msg=t=>$('msg').textContent=t;
+function setMode(m){mode=m;$('pm').setAttribute('aria-pressed',m==='m');$('pc').setAttribute('aria-pressed',m==='c');shown=60;render()}
+$('pm').onclick=()=>setMode('m');$('pc').onclick=()=>setMode('c');
+$('srcBtn').onclick=()=>{const o=$('src').classList.toggle('open');$('srcBtn').setAttribute('aria-expanded',o)};
+$('month').onchange=e=>{sel=e.target.value;shown=60;render()};
+$('q').oninput=()=>{shown=60;table()};$('type').onchange=$('grp').onchange=()=>{shown=60;table()};
+$('more').onclick=()=>{shown+=60;table()};
+for(const id of ['links','clientId','tenantId']){$(id).value=store.get('lgrf.'+id)||'';$(id).oninput=()=>store.set('lgrf.'+id,$(id).value)}
+$('file').onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;msg('Reading '+fs.map(f=>f.name).join(', ')+'…');
+  try{await loadBooks(await Promise.all(fs.map(async f=>[await f.arrayBuffer(),f.name])));source='upload';label=fs.map(f=>f.name).join(', ');sel=null;clearInterval(timer);setStatus(false,'Uploaded: '+label);lock(false);render();msg('Loaded '+label+'.')}catch(err){msg(err.message)}};
+function builtIn(){if(EMBED){setMap(EMBED.map||[]);rows=EMBED.rows.map(r=>({date:new Date(+r[0].slice(0,4),+r[0].slice(5,7)-1,+r[0].slice(8,10)),party:r[1],vt:r[2],vn:r[3],rec:r[4],pay:r[5],net:r[4]-r[5],cat:r[6]}));source='file';label=EMBED.file;setStatus(false,'Snapshot of '+EMBED.saved)}else{setMap(SAMPLE_MAP);rows=sample();source='sample';label='';setStatus(false,'Sample data')}sel=null}
+$('reset').onclick=()=>{clearInterval(timer);builtIn();lock(false);render();msg('')};
+const live=()=>{clearInterval(timer);timer=setInterval(()=>sync(false),300000)};
+async function sync(force,silent){try{if(await loadOneDrive(force,silent)){lock(false);render();msg('Connected. Checking OneDrive for changes every 5 minutes.');return true}}catch(err){msg(err.message);$('gateMsg').textContent=err.message;if(source!=='onedrive')setStatus(false,'Not connected')}return false}
+async function signIn(){$('gateMsg').textContent='Signing in…';msg('Signing in…');if(await sync(true))live()}
+$('connect').onclick=signIn;$('gateBtn').onclick=signIn;
+$('refresh').onclick=()=>source==='onedrive'?sync(true):render();
+function lock(on){document.body.classList.toggle('locked',on);$('gate').hidden=!on}
+
+if(CONFIG.clientId&&!EMBED){lock(true);setStatus(false,'Signed out');sync(true,true).then(ok=>{if(ok)live();else $('gateMsg').textContent=''})}
+else{builtIn();render()}
+}
+</script>
+</body>
+</html>
